@@ -7,7 +7,7 @@ import ssl
 import sys
 from email.message import EmailMessage
 
-CONFIG_PATH = "/usr/local/etc/nagios_mail.conf"
+CONFIG_PATH = "/usr/local/etc/ops-mailer.conf"
 
 
 def load_config(path: str) -> dict:
