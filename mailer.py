@@ -41,6 +41,55 @@ def resolve_security(port: int, security: str) -> str:
     return security
 
 
+def send_mail(
+    conf: dict,
+    recipients: list[str],
+    subject: str,
+    body: str,
+    security: str | None = None,
+) -> None:
+
+    if not recipients:
+        raise ValueError("No valid recipients")
+
+    msg = EmailMessage()
+    msg["From"] = conf["sender"]
+    msg["To"] = ", ".join(recipients)
+    msg["Subject"] = subject
+    msg.set_content(body)
+
+    context = (
+        ssl._create_unverified_context()
+        if conf["insecure_tls"]
+        else ssl.create_default_context()
+    )
+
+    resolved = resolve_security(
+        conf["port"],
+        security if security is not None else conf["security"],
+    )
+
+    if resolved == "tls":
+        with smtplib.SMTP_SSL(conf["host"], conf["port"], timeout=15, context=context) as s:
+            if conf["user"]:
+                s.login(conf["user"], conf["password"])
+            s.send_message(msg, from_addr=conf["sender"], to_addrs=recipients)
+    elif resolved == "starttls":
+        with smtplib.SMTP(conf["host"], conf["port"], timeout=15) as s:
+            s.ehlo()
+            s.starttls(context=context)
+            s.ehlo()
+            if conf["user"]:
+                s.login(conf["user"], conf["password"])
+            s.send_message(msg, from_addr=conf["sender"], to_addrs=recipients)
+    else:  # smtp (plain)
+        with smtplib.SMTP(conf["host"], conf["port"], timeout=15) as s:
+            s.ehlo()
+            if conf["user"]:
+                s.login(conf["user"], conf["password"])
+            s.send_message(msg, from_addr=conf["sender"], to_addrs=recipients)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--to", required=True)
@@ -61,42 +110,13 @@ def main() -> None:
     if not recipients:
         raise ValueError("No valid recipients in --to")
 
-    msg = EmailMessage()
-    msg["From"] = conf["sender"]
-    msg["To"] = ", ".join(recipients)
-    msg["Subject"] = args.subject
-    msg.set_content(body)
-
-    context = (
-        ssl._create_unverified_context()
-        if conf["insecure_tls"]
-        else ssl.create_default_context()
+    send_mail(
+        conf=conf,
+        recipients=recipients,
+        subject=args.subject,
+        body=body,
+        security=args.security,
     )
-
-    security = resolve_security(
-        conf["port"],
-        args.security if args.security is not None else conf["security"],
-    )
-
-    if security == "tls":
-        with smtplib.SMTP_SSL(conf["host"], conf["port"], timeout=15, context=context) as s:
-            if conf["user"]:
-                s.login(conf["user"], conf["password"])
-            s.send_message(msg, from_addr=conf["sender"], to_addrs=recipients)
-    elif security == "starttls":
-        with smtplib.SMTP(conf["host"], conf["port"], timeout=15) as s:
-            s.ehlo()
-            s.starttls(context=context)
-            s.ehlo()
-            if conf["user"]:
-                s.login(conf["user"], conf["password"])
-            s.send_message(msg, from_addr=conf["sender"], to_addrs=recipients)
-    else:  # smtp (plain)
-        with smtplib.SMTP(conf["host"], conf["port"], timeout=15) as s:
-            s.ehlo()
-            if conf["user"]:
-                s.login(conf["user"], conf["password"])
-            s.send_message(msg, from_addr=conf["sender"], to_addrs=recipients)
 
 
 if __name__ == "__main__":
